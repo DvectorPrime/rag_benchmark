@@ -1,0 +1,1129 @@
+[
+  {
+    "id": "Q-001",
+    "query": "What causes ERR-GW-4021 and which HTTP headers should a client inspect to handle it properly?",
+    "query_type": " ",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-api-gateway-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-api-rate-limits-pricing-2025",
+      "spec-gateway-v2-2025"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "HTTP 429 Token-Bucket Burst Quota Exhausted",
+      "Exceeded per-minute sustained rate limit or 10-second burst ceiling",
+      "Inspect X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, and Retry-After headers",
+      "Use jittered exponential backoff or /v3/batch/* endpoints"
+    ],
+    "reference_answer": "ERR-GW-4021 (HTTP 429) occurs when a caller exceeds either their sustained per-minute rate limit or their 10-second burst ceiling enforced by the hybrid L1/L2 Redis Lua rate limiter. Clients should inspect X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, and Retry-After headers, apply jittered backoff, and consolidate loops into /v3/batch/* endpoints."
+  },
+  {
+    "id": "Q-002",
+    "query": "What triggers ERR-BILL-2017 in production and how long do idempotency keys remain valid?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-billing-engine-2026",
+      "arch-billing-double-entry-ledger-2026"
+    ],
+    "trap_doc_ids": [
+      "err-billing-engine-2024",
+      "spec-billing-charges-v2-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "HTTP 409 Idempotency Key Payload Fingerprint Mismatch",
+      "Reused an Idempotency-Key UUIDv4 with a different canonical SHA-256 request body hash",
+      "24-hour TTL window"
+    ],
+    "reference_answer": "ERR-BILL-2017 (HTTP 409) is triggered when a client reuses an Idempotency-Key UUIDv4 within its 24-hour TTL window but submits a request body whose canonical SHA-256 hash differs from the original payload."
+  },
+  {
+    "id": "Q-003",
+    "query": "What does the environment variable VELO_RL_FAIL_MODE control, and how does its production behavior differ between public API routes and auth login routes?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-redis-cluster-eviction-2026",
+      "arch-rate-limiter-distributed-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-redis-eviction-staging-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Controls API Gateway behavior when L2 Redis rate-limiter cluster is unreachable or p99 > 25ms",
+      "Public API routes default to open (falling back to local L1 in-memory token bucket)",
+      "Auth login and password reset routes strictly enforce closed (HTTP 503) to prevent credential stuffing"
+    ],
+    "reference_answer": "VELO_RL_FAIL_MODE controls API Gateway rate-limiter fallback when L2 Redis fails or degrades. In production, public API routes default to `open` (falling back to local L1 token buckets), whereas auth login and password reset routes strictly enforce `closed` (HTTP 503) to block brute-force and credential-stuffing attacks."
+  },
+  {
+    "id": "Q-004",
+    "query": "What is the exact header format and replay timestamp drift limit for ERR-WH-3014?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-webhook-dispatcher-2026",
+      "arch-webhook-delivery-engine-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-webhooks-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "X-Velo-Signature-256: t=<unix_timestamp>,v1=<hex_hmac>",
+      "HMAC-SHA256 computed over raw UTF-8 string f'{timestamp}.{raw_body}' before JSON parsing",
+      "Maximum timestamp drift of 300 seconds"
+    ],
+    "reference_answer": "ERR-WH-3014 occurs on HMAC-SHA256 verification failure or timestamp drift exceeding 300 seconds. The header format is `X-Velo-Signature-256: t=<unix_timestamp>,v1=<hex_hmac>`, computed over the raw unparsed payload `f\"{timestamp}.{raw_body}\"`."
+  },
+  {
+    "id": "Q-005",
+    "query": "What are the minimum Argon2id password hashing parameters mandated by VeloStack's encryption policy?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-encryption-standards-2026",
+      "adr-013-argon2id-password-hashing"
+    ],
+    "trap_doc_ids": [
+      "sec-access-control-rbac-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "m=65536 (64 MiB memory)",
+      "t=3 iterations",
+      "p=4 parallelism",
+      "unique 16-byte cryptographic random salt per user"
+    ],
+    "reference_answer": "VeloStack mandates Argon2id with minimum parameters m=65536 (64 MiB), t=3 iterations, p=4 parallelism, and a unique 16-byte cryptographic random salt per user."
+  },
+  {
+    "id": "Q-006",
+    "query": "What causes ERR-STOR-6015 and what immediate action must operators avoid?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-storage-vault-2026",
+      "arch-storage-vault-byok-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-storage-vault-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "KMS Envelope Decryption Key Version Mismatch / AccessDeniedException when Enterprise BYOK customer revokes CMK IAM permissions",
+      "Do NOT retry in a tight loop (triggers AWS KMS throttling)",
+      "Mark vault SUSPENDED_BYOK, page Enterprise TAM, and verify via veloctl secrets kms-health"
+    ],
+    "reference_answer": "ERR-STOR-6015 occurs when an Enterprise BYOK customer's AWS KMS CMK permissions are revoked or scheduled for deletion, causing DEK unwrap failures. Operators must NOT retry in a tight loop (which causes AWS KMS throttling); instead mark the vault SUSPENDED_BYOK, page the Enterprise TAM, and check health with `veloctl secrets kms-health`."
+  },
+  {
+    "id": "Q-007",
+    "query": "What is the exact veloctl command and default rate-limit parameters for safely replaying a quarantined webhook endpoint's DLQ?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-webhook-storm-mitigation-2026",
+      "guide-cli-veloctl-reference-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-webhooks-staging-v2-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "veloctl dlq replay --endpoint <ep_id> --batch-size 250 --rate-limit 50/s --confirm-prod-token",
+      "Batch size 250",
+      "Starting rate limit 50/s",
+      "Requires --confirm-prod-token"
+    ],
+    "reference_answer": "Use `veloctl dlq replay --endpoint <ep_id> --batch-size 250 --rate-limit 50/s --confirm-prod-token \"$PROD_TOK\"`, starting at batch size 250 and 50 req/s before monitoring 2xx recovery."
+  },
+  {
+    "id": "Q-008",
+    "query": "What triggers ERR-PIPE-5024 and which Schema Registry compatibility mode enforces it?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-data-pipeline-2026",
+      "arch-data-lakehouse-etl-2026"
+    ],
+    "trap_doc_ids": [
+      "err-compute-mesh-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Parquet Schema Evolution Incompatible Type Widening (e.g., narrowing int64 to int32 or renaming required columns)",
+      "Enforced by Confluent Schema Registry BACKWARD_TRANSITIVE compatibility mode",
+      "Offending records parked in dlq.schema-violations"
+    ],
+    "reference_answer": "ERR-PIPE-5024 occurs when a producer emits a payload violating Confluent Schema Registry's `BACKWARD_TRANSITIVE` compatibility mode (such as narrowing int64 to int32 or renaming a required column without an alias), parking offending records in `dlq.schema-violations`."
+  },
+  {
+    "id": "Q-009",
+    "query": "What are the maximum GraphQL query depth and AST complexity limits enforced by ERR-GW-4037?",
+    "query_type": "exact_keyword",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-api-gateway-2026",
+      "spec-gateway-graphql-v3-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-gateway-v2-2025"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Maximum depth of 8",
+      "Maximum AST complexity score of 1,000 points",
+      "Returns HTTP 400"
+    ],
+    "reference_answer": "ERR-GW-4037 (HTTP 400) enforces a maximum GraphQL query depth of 8 and a maximum calculated AST complexity score of 1,000 points."
+  },
+  {
+    "id": "Q-010",
+    "query": "What is VeloStack's current refund policy window for annual plans, usage cap, and chargeback fee?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-refund-dispute-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-refund-dispute-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "billing_sla"
+    },
+    "expected_key_facts": [
+      "14 calendar days full refund window (NOT 30 days)",
+      "Only if cumulative API usage is strictly under 10,000 API calls",
+      "$25 chargeback processing fee if filed without prior support ticket (NOT $15)",
+      "Duplicate charges auto-refunded within 48 hours"
+    ],
+    "reference_answer": "Under the active 2026 policy (v3.0), annual plans qualify for a 100% full refund within 14 calendar days only if API usage is under 10,000 calls (prorated credits thereafter). Chargebacks filed without a prior support ticket incur a $25 fee, and verified duplicate charges are auto-refunded within 48 hours."
+  },
+  {
+    "id": "Q-011",
+    "query": "What is the current Enterprise Tier monthly uptime SLA guarantee, maximum service credit cap, and credit claim window?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-sla-enterprise-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-sla-enterprise-2024",
+      "pol-sla-growth-starter-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "billing_sla"
+    },
+    "expected_key_facts": [
+      "99.99% Monthly Uptime Percentage (NOT 99.95%)",
+      "Maximum 50% service credit cap for <99.00% uptime (NOT 30%)",
+      "30 calendar days credit claim window from end of billing month (NOT 15 days)"
+    ],
+    "reference_answer": "The active 2026 Enterprise SLA (v3.2) guarantees 99.99% monthly uptime, caps service credits at 50% (for uptime below 99.00%), and provides a 30-calendar-day claim window from the end of the affected billing month."
+  },
+  {
+    "id": "Q-012",
+    "query": "How much does the current Growth plan cost per month, how many API calls are included, and what is the overage rate?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-api-rate-limits-pricing-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-api-rate-limits-pricing-2025"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "billing_sla"
+    },
+    "expected_key_facts": [
+      "$299 per month (NOT $249)",
+      "2,000,000 included API calls per month (NOT 1,000,000)",
+      "600 req/min sustained rate limit",
+      "$0.40 per 1,000 overage calls (NOT $0.60)"
+    ],
+    "reference_answer": "Under current Pricing v4.0 (effective October 1, 2026), the Growth plan costs $299/month, includes 2,000,000 monthly API calls at 600 req/min, and charges $0.40 per 1,000 overage calls."
+  },
+  {
+    "id": "Q-013",
+    "query": "What is the current mandatory dual-key overlap duration for production JWT signing key rotations and is redis-cli FLUSHDB allowed?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-auth-key-rotation-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-auth-key-rotation-2024",
+      "rb-auth-key-rotation-staging-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "72-hour dual-key overlap window (NOT 24 hours and NOT 2 hours)",
+      "Cache-Control: public, max-age=300 on /.well-known/jwks.json",
+      "redis-cli FLUSHDB is critically prohibited"
+    ],
+    "reference_answer": "Production JWT signing key rotations require a strict 72-hour dual-key overlap window with `Cache-Control: public, max-age=300` on `/.well-known/jwks.json`. Running `redis-cli FLUSHDB` is strictly prohibited."
+  },
+  {
+    "id": "Q-014",
+    "query": "What is VeloStack's current primary EU sovereign data region and the current GDPR Article 17 erasure timeline for live systems and cold backups?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-data-residency-gdpr-2026"
+    ],
+    "trap_doc_ids": [
+      "sec-data-residency-gdpr-2024",
+      "spec-storage-vault-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "security_policies"
+    },
+    "expected_key_facts": [
+      "Primary EU region is eu-central-1 Frankfurt, Germany (NOT eu-west-1 Dublin)",
+      "Live systems purged within 14 calendar days (NOT 30 days)",
+      "Cold backups cryptographically shredded via KMS DEK destruction within 30 calendar days (NOT 90 days)"
+    ],
+    "reference_answer": "VeloStack's current primary EU sovereign region is `eu-central-1` (Frankfurt). Under the 2026 GDPR policy, live systems are purged within 14 calendar days and immutable cold backups are cryptographically shredded within 30 calendar days."
+  },
+  {
+    "id": "Q-015",
+    "query": "How do engineers currently obtain elevated production access, what is the maximum session lease, and is SMS 2FA permitted?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-access-control-rbac-2026"
+    ],
+    "trap_doc_ids": [
+      "sec-access-control-rbac-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "security_policies"
+    },
+    "expected_key_facts": [
+      "Just-In-Time (JIT) elevation exclusively through Teleport (no static SSH keys or OpenVPN)",
+      "Maximum lease duration of 4 hours (NOT 24 hours)",
+      "Hardware FIDO2 WebAuthn mandatory; SMS OTP and voice-call 2FA are strictly banned"
+    ],
+    "reference_answer": "Engineers must use Teleport JIT elevation with a hard 4-hour maximum lease and peer approval (static SSH keys and VPNs are decommissioned). Hardware FIDO2 WebAuthn MFA is mandatory, and SMS 2FA is strictly banned."
+  },
+  {
+    "id": "Q-016",
+    "query": "How long are guaranteed multi-currency FX rate locks valid under the current billing API?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-billing-engine-2026",
+      "spec-billing-charges-v4-2026"
+    ],
+    "trap_doc_ids": [
+      "err-billing-engine-2024",
+      "spec-billing-charges-v2-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "300 seconds (5 minutes) \u2014 NOT 900 seconds (15 minutes)",
+      "Expired quote raises ERR-BILL-2039 (HTTP 410)",
+      "auto_requote flag was removed"
+    ],
+    "reference_answer": "Under active Billing API v4.1, guaranteed multi-currency FX locks expire strictly after 300 seconds (5 minutes), raising ERR-BILL-2039 if submitted late."
+  },
+  {
+    "id": "Q-017",
+    "query": "What is the current production access token TTL and signing algorithm, and is X-Velo-Legacy-Key still accepted?",
+    "query_type": "temporal_metadata",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-auth-gateway-2026",
+      "arch-auth-session-design-2026"
+    ],
+    "trap_doc_ids": [
+      "err-auth-gateway-2024",
+      "err-auth-staging-2026",
+      "spec-auth-oauth-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "15-minute (900-second) TTL (NOT 24 hours and NOT 60 minutes)",
+      "Signed with Ed25519 (NOT RS256)",
+      "X-Velo-Legacy-Key was removed on June 1, 2026 and returns ERR-AUTH-1025"
+    ],
+    "reference_answer": "Production v3 access tokens are signed with Ed25519 and carry a strict 15-minute (900-second) TTL. `X-Velo-Legacy-Key` reached hard end-of-life on June 1, 2026 and is rejected with ERR-AUTH-1025."
+  },
+  {
+    "id": "Q-018",
+    "query": "Why do our users keep getting bounced back to the login screen in a crazy loop right after we rotate signing keys, and how do we stop it?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-auth-key-rotation-2026",
+      "err-auth-gateway-2026",
+      "pm-2026-03-jwks-outage"
+    ],
+    "trap_doc_ids": [
+      "rb-auth-key-rotation-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Stale JWKS cache (ERR-AUTH-1019) when CDN or clients ignore Cache-Control: max-age=300",
+      "Purge CDN via veloctl cache purge --path /.well-known/jwks.json",
+      "Roll back active signer via veloctl secrets jwks rollback --to-previous if ERR-AUTH-1019 > 1% for 2 minutes"
+    ],
+    "reference_answer": "Infinite 401 login loops happen when edge caches or SDK clients hold a stale `/.well-known/jwks.json` missing the newly promoted `kid` (ERR-AUTH-1019). Immediately purge the CDN cache with `veloctl cache purge --path /.well-known/jwks.json`, and if errors exceed 1% for 2 minutes, roll back the active signer using `veloctl secrets jwks rollback --to-previous`."
+  },
+  {
+    "id": "Q-019",
+    "query": "One merchant's broken server is flapping between 200 and 503 and hammering our webhook delivery workers\u2014how do we isolate them without dropping their events permanently?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-webhook-storm-mitigation-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-webhooks-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Flapping endpoints reset the 15-consecutive-failure circuit breaker counter",
+      "Find them with veloctl dlq top-offenders and isolate with veloctl dlq quarantine",
+      "Events route safely into the 72-hour Dead-Letter Queue (or export to S3 if outage > 48h)"
+    ],
+    "reference_answer": "Because flapping 200/503 responses reset the 15-consecutive-failure circuit breaker, identify the offender with `veloctl dlq top-offenders` and manually isolate it using `veloctl dlq quarantine`. New events divert safely to the 72-hour DLQ (and can be exported to S3 via `veloctl dlq export-s3` for outages exceeding 48 hours)."
+  },
+  {
+    "id": "Q-020",
+    "query": "Our internal billing totals don't line up with Stripe at midnight\u2014how big does the discrepancy need to be before we trigger a formal audit, and can we run an SQL UPDATE to fix it?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-billing-reconciliation-2026",
+      "arch-billing-double-entry-ledger-2026"
+    ],
+    "trap_doc_ids": [
+      "err-billing-engine-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Audit triggers when variance exceeds > $100.00 OR > 0.05% of gross settled volume",
+      "Never run direct SQL UPDATE or DELETE on immutable ledger_entries",
+      "Post zero-sum compensating contra-entries after veloctl ledger adjust --dry-run"
+    ],
+    "reference_answer": "A Finance-Engineering Audit triggers whenever net variance exceeds $100.00 or 0.05% of gross settled volume. Direct SQL UPDATE/DELETE statements are forbidden on the append-only ledger; operators must run a shadow dry run (`veloctl ledger adjust --dry-run`) and post compensating zero-sum contra-entries."
+  },
+  {
+    "id": "Q-021",
+    "query": "What happens if an attacker steals an already-used refresh token and tries to cash it in later?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "arch-auth-session-design-2026",
+      "err-auth-gateway-2026"
+    ],
+    "trap_doc_ids": [
+      "err-auth-gateway-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Outside the 5-second concurrent-tab grace window, reuse detection triggers ERR-AUTH-1014",
+      "Immediately revokes the entire token_family_id across all devices",
+      "Forces re-authentication and sends a security alert email"
+    ],
+    "reference_answer": "If a previously rotated refresh token is replayed outside the 5-second concurrent-tab grace window, `auth-service` detects reuse (ERR-AUTH-1014), immediately revokes the entire `token_family_id` across all sessions, forces interactive re-authentication, and alerts the user."
+  },
+  {
+    "id": "Q-022",
+    "query": "Our primary Postgres database just froze up\u2014how much replication lag is safe before we promote the standby, and what do we do with active app connections first?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-postgres-failover-2026"
+    ],
+    "trap_doc_ids": [
+      "inc-2024-11-dublin-az-power"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Candidate standby WAL replay lag must be <= 50MB (and < 2s delay)",
+      "Pause PgBouncer client pools first via veloctl failover pgbouncer-pause --max-wait 10s",
+      "Fence unresponsive old primary before forced promotion to prevent split-brain"
+    ],
+    "reference_answer": "The candidate synchronous standby must have WAL replay lag <= 50MB (unless VP Engineering approves an RPO breach). First pause PgBouncer pools (`veloctl failover pgbouncer-pause --max-wait 10s`) to buffer in-flight transactions cleanly, and fence an unresponsive old primary before promoting to prevent split-brain."
+  },
+  {
+    "id": "Q-023",
+    "query": "Our Python PDF worker pods keep dying silently with exit code 137 on the new Linux nodes\u2014what's killing them and what config tweak fixes it?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "err-compute-mesh-2026",
+      "arch-compute-mesh-isolation-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-kubernetes-node-drain-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Linux kernel OOM killer terminating pod for exceeding cgroup v2 memory.max (ERR-MESH-7018)",
+      "Set MALLOC_ARENA_MAX=2 for glibc/Python containers",
+      "Stream payloads instead of buffering in RAM and size memory limits to 1.4x peak p99 working set"
+    ],
+    "reference_answer": "Exit code 137 (ERR-MESH-7018) means the Linux kernel OOM-killed the container for exceeding its cgroup v2 `memory.max` limit. Set `MALLOC_ARENA_MAX=2` to curb glibc arena fragmentation, stream large payloads rather than buffering them in RAM, and size memory limits to 1.4x peak p99 working set."
+  },
+  {
+    "id": "Q-024",
+    "query": "Why did Japanese Yen transactions cause a big accounting discrepancy in late 2025 and how did engineering prevent it from happening again?",
+    "query_type": "vague_hyde",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pm-2025-11-ledger-rounding",
+      "err-billing-engine-2026"
+    ],
+    "trap_doc_ids": [
+      "err-billing-engine-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Settlement adapter divided JPY by 100.0 using float64 ignoring that JPY is a zero-decimal currency, causing a $14,200 variance",
+      "Switched all billing arithmetic to BIGINT integer minor units",
+      "Enforced strict ISO-4217 exponent validation (ERR-BILL-2023)"
+    ],
+    "reference_answer": "In November 2025, a settlement adapter divided JPY amounts by 100.0 using float64\u2014ignoring that JPY is a zero-decimal currency\u2014creating a $14,200 variance. Engineering replaced all float64 arithmetic with BIGINT integer minor units and enforced strict ISO-4217 exponent checks (ERR-BILL-2023)."
+  },
+  {
+    "id": "Q-025",
+    "query": "Walk through all four phases of a zero-downtime production JWT signing key rotation, including the wait time between staging and promotion and the retirement condition.",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-auth-key-rotation-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-auth-key-rotation-2024",
+      "rb-auth-key-rotation-staging-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Phase 1: Stage Ed25519 key via veloctl secrets jwks stage and wait at least 15 minutes (3x 300s CDN TTL)",
+      "Phase 2: Promote via veloctl secrets jwks promote --overlap-hours 72 and monitor ERR-AUTH-1019 < 0.05% for 30m",
+      "Phase 3: Emergency mitigation (purge JWKS cache / rollback if > 1% for 2m)",
+      "Phase 4: Retire old kid after 72 hours AND 0 verifications in ClickHouse over the past 24 hours"
+    ],
+    "reference_answer": "Phase 1 stages the Ed25519 key (`veloctl secrets jwks stage`), verifies `max-age=300` and both kids, and waits at least 15 minutes. Phase 2 promotes the key with `--overlap-hours 72` and monitors ERR-AUTH-1019 (<0.05%) for 30 minutes. Phase 3 covers emergency CDN purge and rollback if errors exceed 1% for 2 minutes. Phase 4 retires the old key only after 72 hours AND zero ClickHouse verifications for the old kid over the prior 24 hours."
+  },
+  {
+    "id": "Q-026",
+    "query": "What is the complete step-by-step procedure for skipping a single poison-pill message stuck on one Kafka partition of billing.events.v2?",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-kafka-lag-recovery-2026"
+    ],
+    "trap_doc_ids": [
+      "err-data-pipeline-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Extract raw poison-pill payload with kcat at (partition P, offset O)",
+      "Upload captured payload to s3://velo-dlq-audit/poison-pills/ and open a Jira ticket in DATA-INC",
+      "Stop consumer group, advance the stalled partition by --shift-by 1, and restart workers",
+      "Verify lag drains > 5,000 msg/sec and schedule schema-fix backfill"
+    ],
+    "reference_answer": "First extract the message with `kcat`, upload it to `s3://velo-dlq-audit/poison-pills/`, and file a mandatory `DATA-INC` Jira ticket. Then stop the consumer group, advance only the stalled partition by `--shift-by 1`, restart workers, confirm drain > 5,000 msg/sec, and schedule a backfill."
+  },
+  {
+    "id": "Q-027",
+    "query": "List the full 7-attempt webhook exponential backoff schedule, jitter percentage, and circuit-breaker transition rules.",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-webhook-storm-mitigation-2026",
+      "err-webhook-dispatcher-2026"
+    ],
+    "trap_doc_ids": [
+      "pm-2026-06-webhook-storm"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "7 attempts: 10s, 30s, 2m, 10m, 30m, 2h, 6h",
+      "+/- 20% randomized jitter",
+      "15 consecutive 5xx responses or 10-second timeouts opens circuit breaker (ERR-WH-3022) to 72-hour DLQ",
+      "Automatic half-open probe every 300 seconds; 3 consecutive 2xx close circuit"
+    ],
+    "reference_answer": "Webhook retries run across 7 attempts (10s, 30s, 2m, 10m, 30m, 2h, 6h) with +/-20% jitter. Fifteen consecutive 5xx responses or 10-second timeouts open the per-tenant circuit breaker (ERR-WH-3022), routing traffic to a 72-hour DLQ with automatic 300-second half-open probes (3 consecutive 2xx responses close it)."
+  },
+  {
+    "id": "Q-028",
+    "query": "Describe all four steps and pre-checks required to safely drain a production Kubernetes node without dropping in-flight gRPC streams.",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-kubernetes-node-drain-2026"
+    ],
+    "trap_doc_ids": [
+      "err-compute-mesh-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Pre-check: >=15% allocatable CPU/RAM headroom in AZ and PodDisruptionBudget minAvailable >= 75%",
+      "Step 1: kubectl cordon target node",
+      "Step 2: kubectl drain --ignore-daemonsets --delete-emptydir-data --grace-period=90 --timeout=180s",
+      "Envoy immediately flips /healthz/ready to 503 while giving in-flight gRPC streams 90 seconds to finish"
+    ],
+    "reference_answer": "First confirm >=15% AZ headroom and PDBs `minAvailable >= 75%`. Cordon the node (`kubectl cordon`), then run `kubectl drain --ignore-daemonsets --delete-emptydir-data --grace-period=90 --timeout=180s`. Envoy stops new ingress via 503 on `/healthz/ready` while honoring the 90-second SIGTERM window for active gRPC streams."
+  },
+  {
+    "id": "Q-029",
+    "query": "Explain the three phases of VeloStack's Expand-and-Contract zero-downtime PostgreSQL migration workflow and what SQL statements the CI linter blocks.",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "hb-zero-downtime-db-migrations-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-postgres-failover-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Phase 1 (Expand): add nullable columns, CREATE INDEX CONCURRENTLY with lock_timeout='2s', dual-write",
+      "Phase 2 (Backfill): batched 1,000 rows/tx with 50ms sleep keeping WAL lag < 25MB",
+      "Phase 3 (Contract): NOT VALID followed by VALIDATE CONSTRAINT, drop old columns next cycle",
+      "CI linter (squawk) blocks VACUUM FULL, non-concurrent CREATE INDEX, and UPDATE/DELETE on ledger_entries"
+    ],
+    "reference_answer": "Phase 1 (Expand) adds nullable columns and concurrent indexes (`lock_timeout='2s'`) with dual-write code. Phase 2 (Backfill) runs 1,000-row batches (50ms sleep) keeping WAL lag <25MB. Phase 3 (Contract) validates constraints using `NOT VALID` + `VALIDATE CONSTRAINT` before dropping legacy columns next cycle. The `squawk` CI linter blocks `VACUUM FULL`, non-concurrent `CREATE INDEX`, and `UPDATE`/`DELETE` on `ledger_entries`."
+  },
+  {
+    "id": "Q-030",
+    "query": "What are the four stages of a production Argo Rollouts canary deployment and which metrics trigger an automatic rollback?",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "hb-canary-deployment-rollouts-2026"
+    ],
+    "trap_doc_ids": [
+      "hb-chaos-gameday-testing-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Stages: Staging verification -> Canary 5% (10m) -> Canary 25% (15m) -> Full 100%",
+      "Auto-rollback within 30s if HTTP 5xx rises > 0.25% absolute",
+      "Auto-rollback if ERR-AUTH-1019, ERR-GW-4029, or ERR-MESH-7018 fires on canary",
+      "Auto-rollback if p99 latency degrades > 25%"
+    ],
+    "reference_answer": "Deployments progress through Staging, 5% Canary (10m), 25% Canary (15m), and 100% rollout. Argo aborts within 30 seconds if HTTP 5xx increases >0.25% absolute, p99 latency degrades >25%, or ERR-AUTH-1019, ERR-GW-4029, or ERR-MESH-7018 occurs on canary pods."
+  },
+  {
+    "id": "Q-031",
+    "query": "What are the three stages of VeloStack's late payment delinquency timeline from Day 1 past due through account suspension?",
+    "query_type": "parent_child_procedure",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-tax-invoicing-net-terms-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-refund-dispute-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "billing_sla"
+    },
+    "expected_key_facts": [
+      "Days 1-10 (Grace Period): reminders Day 1, 5, 9 with zero disruption",
+      "Days 11-29 (Soft-Throttle): API rate limits throttled by 50% with overdue banner",
+      "Day 30 (Account Suspension): API keys suspended (HTTP 402), webhooks pause, data retained 60 more days"
+    ],
+    "reference_answer": "Days 1\u201310 are a grace period with reminders on Days 1, 5, and 9 and no service impact. Days 11\u201329 apply a 50% API rate-limit soft-throttle. On Day 30 past due, API keys are suspended (HTTP 402), webhooks pause, and data is retained 60 additional days before deletion notice."
+  },
+  {
+    "id": "Q-032",
+    "query": "What monthly uptime SLA, maximum credit percentage, and claim window apply specifically to the Growth Tier (not Enterprise or Scale)?",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-sla-growth-starter-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-sla-enterprise-2026",
+      "pol-sla-enterprise-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "billing_sla"
+    },
+    "expected_key_facts": [
+      "Growth Tier ($299/mo): 99.90% monthly uptime guarantee",
+      "10% credit for 99.00%-99.899%; 25% maximum credit cap for <99.00%",
+      "15 calendar days claim window (NOT 30 days)"
+    ],
+    "reference_answer": "The Growth Tier guarantees 99.90% monthly uptime, provides 10% credit for 99.00%\u201399.899% and a 25% maximum credit cap below 99.00%, and has a 15-calendar-day claim window."
+  },
+  {
+    "id": "Q-033",
+    "query": "What annual contract value and approval are required for Net-60 payment terms vs Net-30 payment terms?",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-tax-invoicing-net-terms-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-api-rate-limits-pricing-2026",
+      "pol-refund-dispute-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "billing_sla"
+    },
+    "expected_key_facts": [
+      "Net-30: ACV >= $15,000/year with standard sales operations approval",
+      "Net-60: ACV >= $50,000/year AND explicit VP Finance written sign-off",
+      "Net-90 is not offered"
+    ],
+    "reference_answer": "Net-30 requires ACV >= $15,000/year (standard sales ops approval), whereas Net-60 requires ACV >= $50,000/year PLUS explicit written sign-off from the VP Finance. Net-90 is not offered."
+  },
+  {
+    "id": "Q-034",
+    "query": "Is TLS 1.2 permitted on public API ingress endpoints in 2026, or only on a specific exception path?",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-encryption-standards-2026",
+      "err-webhook-dispatcher-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-webhooks-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Public API ingress strictly requires TLS 1.3 (TLS 1.0, 1.1, and 1.2 rejected)",
+      "TLS 1.2 is temporarily permitted ONLY on legacy outbound webhook egress through December 31, 2026",
+      "TLS 1.0 and 1.1 are blocked unconditionally everywhere"
+    ],
+    "reference_answer": "TLS 1.2 is rejected on all public API ingress endpoints (which require TLS 1.3). TLS 1.2 is temporarily permitted ONLY on legacy outbound webhook egress through December 31, 2026; TLS 1.0 and 1.1 are blocked unconditionally."
+  },
+  {
+    "id": "Q-035",
+    "query": "Compare the bug bounty maximum payout and mandatory patch remediation SLA for a High severity vulnerability versus a Critical vulnerability.",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-vulnerability-disclosure-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-observability-alert-fatigue-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "category": "security_policies"
+    },
+    "expected_key_facts": [
+      "Critical (CVSS 9.0-10.0): up to $25,000 bounty, 24-hour patch remediation SLA",
+      "High (CVSS 7.0-8.9): up to $7,500 bounty, 7-calendar-day patch remediation SLA"
+    ],
+    "reference_answer": "Critical vulnerabilities (CVSS 9.0\u201310.0) pay up to $25,000 with a 24-hour patch SLA, whereas High vulnerabilities (CVSS 7.0\u20138.9) pay up to $7,500 with a 7-calendar-day patch SLA."
+  },
+  {
+    "id": "Q-036",
+    "query": "How do VeloStack's production rotating refresh token sliding TTL and absolute session cap compare?",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "arch-auth-session-design-2026"
+    ],
+    "trap_doc_ids": [
+      "err-auth-gateway-2024",
+      "err-auth-staging-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Sliding inactivity TTL: 14 days (extends 14 days on each refresh)",
+      "Absolute session cap: 30 days hard maximum from initial interactive login",
+      "Stored solely as SHA-256 hashes"
+    ],
+    "reference_answer": "Production opaque refresh tokens have a 14-day sliding inactivity TTL and a hard 30-day absolute session cap from initial login (stored only as SHA-256 hashes)."
+  },
+  {
+    "id": "Q-037",
+    "query": "What percentage of healthy 2xx traces are retained by ClickHouse tail-based sampling compared to error traces and slow >2,000ms traces?",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "arch-observability-telemetry-stack-2026",
+      "adr-014-tail-based-trace-sampling"
+    ],
+    "trap_doc_ids": [
+      "hb-cloud-finops-cost-governance-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "5% of healthy 2xx traces (under 2,000ms)",
+      "100% of error traces (4xx/5xx/gRPC errors)",
+      "100% of high-latency outlier traces (> 2,000ms)"
+    ],
+    "reference_answer": "Tail-based sampling retains 5% of healthy 2xx traces under 2,000ms, while retaining 100% of all error traces and 100% of high-latency outlier traces exceeding 2,000ms."
+  },
+  {
+    "id": "Q-038",
+    "query": "In staging (non-production), how long is the JWKS rotation overlap window and what is the sandbox access token TTL compared to production?",
+    "query_type": "rerank_distractor",
+    "answerable": true,
+    "expected_doc_ids": [
+      "rb-auth-key-rotation-staging-2026",
+      "err-auth-staging-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-auth-key-rotation-2026",
+      "rb-auth-key-rotation-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Staging JWKS overlap: 2 hours (vs 72 hours in production)",
+      "Staging access token TTL: 60 minutes / 3,600s (vs 15 minutes / 900s in production)",
+      "Staging JWKS CDN max-age=30 (vs 300s in production)"
+    ],
+    "reference_answer": "In staging, the JWKS overlap window is shortened to 2 hours (`max-age=30`) and sandbox access tokens carry a 60-minute TTL\u2014compared to 72-hour overlap (`max-age=300`) and 15-minute access tokens in production."
+  },
+  {
+    "id": "Q-039",
+    "query": "What caused the March 2026 42-minute auth outage, and what exact approval role and command sequence does the current rotation runbook require to prevent it?",
+    "query_type": "multi_doc_synthesis",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pm-2026-03-jwks-outage",
+      "rb-auth-key-rotation-2026"
+    ],
+    "trap_doc_ids": [
+      "rb-auth-key-rotation-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "March 19, 2026 outage: promoted key after 3m while legacy CDN rule cached JWKS for 3,600s, causing SDK v2.4 ERR-AUTH-1019 refresh loops",
+      "Requires Teleport JIT role prod-identity-operator (max 4h lease, peer approval) and --confirm-prod-token",
+      "veloctl secrets jwks stage -> wait >=15m -> veloctl secrets jwks promote --overlap-hours 72"
+    ],
+    "reference_answer": "The March 19, 2026 outage occurred because a new key was promoted after 3 minutes while a CDN rule cached `/.well-known/jwks.json` for 3,600s, causing ERR-AUTH-1019 refresh loops. The active runbook now requires Teleport JIT role `prod-identity-operator`, `--confirm-prod-token`, staging via `veloctl secrets jwks stage`, a 15-minute soak, and promotion with `--overlap-hours 72`."
+  },
+  {
+    "id": "Q-040",
+    "query": "How did the June 2026 webhook incident reshape our webhook architecture, what error code trips when a merchant fails 15 times, and what CLI command replays their backlog safely?",
+    "query_type": "multi_doc_synthesis",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pm-2026-06-webhook-storm",
+      "err-webhook-dispatcher-2026",
+      "rb-webhook-storm-mitigation-2026"
+    ],
+    "trap_doc_ids": [
+      "spec-webhooks-v1-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "June 8, 2026: 1.8M synchronized retries from one merchant exhausted shared worker goroutines for 1h52m",
+      "Replaced with per-tenant queues (max 25 concurrent), +/-20% jittered backoff, and 15-failure circuit breaker ERR-WH-3022",
+      "Safe replay via veloctl dlq replay --endpoint <id> --batch-size 250 --rate-limit 50/s"
+    ],
+    "reference_answer": "After 1.8M unjittered retries exhausted the shared pool on June 8, 2026, VeloStack moved to per-tenant isolated queues (max 25 concurrent), +/-20% jittered backoff, and circuit breaker `ERR-WH-3022` (trips at 15 consecutive failures to a 72h DLQ). Backlogs replay safely with `veloctl dlq replay --endpoint <id> --batch-size 250 --rate-limit 50/s`."
+  },
+  {
+    "id": "Q-041",
+    "query": "For a HIPAA Enterprise customer handling PHI, how long are audit logs retained compared to standard accounts, what webhook mode is mandatory, and how fast must we notify them of a confirmed breach?",
+    "query_type": "multi_doc_synthesis",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-hipaa-baa-addendum-2026",
+      "arch-observability-telemetry-stack-2026",
+      "sec-incident-breach-notification-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-data-retention-export-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "HIPAA audit logs retained for 6 years (2,190 days) vs 365 days standard cold archive",
+      "webhook-dispatcher must run in thin_payload_mode=true so zero PHI traverses webhooks",
+      "Confirmed breach notification to Enterprise / HIPAA Covered Entity within 24 hours"
+    ],
+    "reference_answer": "HIPAA BAA accounts retain immutable ClickHouse cold audit archives for 6 years (vs 365 days standard), must enforce `thin_payload_mode=true` on webhooks so no PHI leaves in payloads, and receive written breach notification within 24 hours of confirmation."
+  },
+  {
+    "id": "Q-042",
+    "query": "If an Enterprise customer experiences 99.85% monthly uptime due to an auth outage, what SLA credit do they qualify for, how long do they have to claim it, and what PagerDuty SEV-1 acknowledgment SLA applied during the outage?",
+    "query_type": "multi_doc_synthesis",
+    "answerable": true,
+    "expected_doc_ids": [
+      "pol-sla-enterprise-2026",
+      "rb-observability-alert-fatigue-2026"
+    ],
+    "trap_doc_ids": [
+      "pol-sla-enterprise-2024",
+      "pol-sla-growth-starter-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "99.85% falls in 99.00%-99.899% band -> 25% service credit",
+      "Claim window is 30 calendar days from end of affected billing month (to sla-claims@velostack.io)",
+      "SEV-1 PagerDuty acknowledgment SLA is 15 minutes (status page updates every 30m)"
+    ],
+    "reference_answer": "Under Enterprise SLA v3.2, 99.85% monthly uptime qualifies for a 25% service credit, claimable via `sla-claims@velostack.io` within 30 calendar days of month end. During a SEV-1 outage, on-call must acknowledge PagerDuty within 15 minutes and update the status page every 30 minutes."
+  },
+  {
+    "id": "Q-043",
+    "query": "How does VeloStack satisfy GDPR Article 17 Right to Erasure on immutable backups without breaking our 5-second RPO disaster recovery architecture?",
+    "query_type": "multi_doc_synthesis",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-data-residency-gdpr-2026",
+      "adr-011-crypto-shredding-gdpr",
+      "arch-multi-region-active-active-2026"
+    ],
+    "trap_doc_ids": [
+      "sec-data-residency-gdpr-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Live databases/Iceberg purged within 14 calendar days",
+      "Immutable WAL archives and snapshots use per-tenant AES-256-GCM DEK cryptographic shredding within 30 calendar days",
+      "Preserves WORM backup immutability and RPO <= 5 seconds / RTO <= 4 minutes"
+    ],
+    "reference_answer": "VeloStack purges live databases and Iceberg tables within 14 calendar days while fulfilling cold-backup erasure via per-tenant KMS DEK cryptographic shredding within 30 calendar days\u2014rendering backups unreadable without mutating WAL archives or compromising RPO <= 5 seconds."
+  },
+  {
+    "id": "Q-044",
+    "query": "When an engineer needs prod-db-write access to run a $7,500 billing ledger reconciliation adjustment, how many approvals are needed for Teleport access vs posting the ledger adjustment?",
+    "query_type": "multi_doc_synthesis",
+    "answerable": true,
+    "expected_doc_ids": [
+      "sec-access-control-rbac-2026",
+      "rb-billing-reconciliation-2026"
+    ],
+    "trap_doc_ids": [
+      "sec-access-control-rbac-2024"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active",
+      "environment": "production"
+    },
+    "expected_key_facts": [
+      "Teleport prod-db-write access requires 2 approvals (1 Staff Engineer + 1 Engineering Manager or Security On-Call), 4h max lease, full SQL transcript recording",
+      "Ledger adjustment > $5,000 ($7,500) requires VP Engineering + VP Finance written sign-off in #fin-ledger-approvals after dry run"
+    ],
+    "reference_answer": "Teleport `prod-db-write` elevation requires 2 approvals (1 Staff Engineer + 1 Engineering Manager or Security On-Call, 4-hour max lease with SQL recording), and posting a ledger adjustment exceeding $5,000 ($7,500) additionally requires written sign-off from both VP Engineering and VP Finance in `#fin-ledger-approvals` after a zero-sum dry run."
+  },
+  {
+    "id": "Q-045",
+    "query": "What is VeloStack's FedRAMP High authorization package ID and sponsoring federal agency?",
+    "query_type": "unanswerable_abstention",
+    "answerable": false,
+    "expected_doc_ids": [],
+    "trap_doc_ids": [
+      "comp-enterprise-security-faq-2026",
+      "sec-hipaa-baa-addendum-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Not found in provided documentation / VeloStack docs do not contain FedRAMP High authorization details"
+    ],
+    "reference_answer": "Not found in the provided documentation. The corpus covers SOC 2 Type II, ISO 27001, PCI-DSS v4.0, GDPR, and HIPAA BAA, but contains no FedRAMP High authorization ID or federal agency details."
+  },
+  {
+    "id": "Q-046",
+    "query": "What is the default GraphQL WebSocket subscription keepalive ping interval in milliseconds?",
+    "query_type": "unanswerable_abstention",
+    "answerable": false,
+    "expected_doc_ids": [],
+    "trap_doc_ids": [
+      "spec-gateway-graphql-v3-2026",
+      "err-api-gateway-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Not found in provided documentation / no WebSocket subscription keepalive interval is documented"
+    ],
+    "reference_answer": "Not found in the provided documentation. While GraphQL query depth (8) and complexity (1,000) limits are documented, no GraphQL WebSocket subscription keepalive interval is specified."
+  },
+  {
+    "id": "Q-047",
+    "query": "Does VeloStack offer a 50% nonprofit or academic discount on the Scale plan, and how do organizations apply?",
+    "query_type": "unanswerable_abstention",
+    "answerable": false,
+    "expected_doc_ids": [],
+    "trap_doc_ids": [
+      "pol-api-rate-limits-pricing-2026",
+      "pol-tax-invoicing-net-terms-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Not found in provided documentation / only the 15% annual prepay discount is documented"
+    ],
+    "reference_answer": "Not found in the provided documentation. The pricing policy documents a 15% annual prepay discount, but contains no information about nonprofit or academic discounts."
+  },
+  {
+    "id": "Q-048",
+    "query": "What is the direct emergency telephone number for VeloStack's 24/7 Tokyo NOC desk?",
+    "query_type": "unanswerable_abstention",
+    "answerable": false,
+    "expected_doc_ids": [],
+    "trap_doc_ids": [
+      "hb-oncall-rotation-guide-2026",
+      "comp-bcp-apac-region-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Not found in provided documentation / no Tokyo NOC desk or emergency phone number exists in docs"
+    ],
+    "reference_answer": "Not found in the provided documentation. VeloStack operates APAC infrastructure in Singapore (`ap-southeast-1`) and escalates incidents via PagerDuty, with no Tokyo NOC phone number documented."
+  },
+  {
+    "id": "Q-049",
+    "query": "Which specific Rust regex crate does VeloStack compile into its edge WAF for SQL injection filtering?",
+    "query_type": "unanswerable_abstention",
+    "answerable": false,
+    "expected_doc_ids": [],
+    "trap_doc_ids": [
+      "arch-rate-limiter-distributed-2026",
+      "comp-subprocessor-register-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Not found in provided documentation / no Rust WAF crate is mentioned"
+    ],
+    "reference_answer": "Not found in the provided documentation. The corpus mentions Cloudflare WAF and Envoy WASM rate limiting, but specifies no Rust crate for WAF regex filtering."
+  },
+  {
+    "id": "Q-050",
+    "query": "What is the maximum XML payload size allowed by the legacy SOAP billing endpoint?",
+    "query_type": "unanswerable_abstention",
+    "answerable": false,
+    "expected_doc_ids": [],
+    "trap_doc_ids": [
+      "spec-billing-charges-v2-2024",
+      "err-webhook-dispatcher-2026"
+    ],
+    "recommended_metadata_filter": {
+      "status": "active"
+    },
+    "expected_key_facts": [
+      "Not found in provided documentation / no SOAP XML billing endpoint is documented"
+    ],
+    "reference_answer": "Not found in the provided documentation. VeloStack's billing APIs (both legacy v2 and active v4) are JSON REST endpoints; no SOAP XML billing endpoint or payload limit is documented."
+  }
+]

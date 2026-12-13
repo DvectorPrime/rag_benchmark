@@ -1,9 +1,9 @@
 """Run the golden-query RAG benchmark and write per-query and summary CSVs."""
 
+import argparse
 import csv
 import json
 import math
-import os
 import statistics
 import time
 from datetime import datetime
@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
-from openai import OpenAI
+from openai import BadRequestError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from inference import (
     CHROMA_DIR,
@@ -19,8 +20,10 @@ from inference import (
     GROQ_BASE_URL,
     LLM_CALL_DELAY_SECONDS,
     MODEL,
+    RollingGroqClient,
     SYSTEM_PROMPT,
     TOP_K,
+    load_groq_api_keys,
     load_queries,
     make_user_message,
     retrieve_chunks,
@@ -28,9 +31,10 @@ from inference import (
 
 
 METRICS_DIR = Path(__file__).resolve().parent / "metrics"
-JUDGE_MODEL = os.environ.get("GROQ_JUDGE_MODEL", MODEL)
+JUDGE_MODEL = MODEL
 RETRIEVAL_METRIC_K = 5
 ABSTENTION_RESPONSE = "not found in provided documentation"
+MAX_JUDGE_RETRIES = 4
 
 QUERY_RESULT_FIELDS = [
     "run_id",
@@ -66,6 +70,15 @@ QUERY_RESULT_FIELDS = [
     "inference_latency_ms",
     "evaluation_work_latency_ms",
     "rate_limit_wait_ms",
+    "generation_prompt_tokens",
+    "generation_completion_tokens",
+    "generation_total_tokens",
+    "evaluation_prompt_tokens",
+    "evaluation_completion_tokens",
+    "evaluation_total_tokens",
+    "total_prompt_tokens",
+    "total_completion_tokens",
+    "total_tokens",
 ]
 
 SUMMARY_FIELDS = ["run_id", "metric", "value", "numerator", "denominator", "unit", "notes"]
@@ -80,112 +93,205 @@ dates, quantities, units, and thresholds must remain accurate.
 
 Extract the answer's factual claims and mark each supported only when the supplied
 chunks directly support every material part of that claim. A true claim that is not
-supported by these chunks is unsupported. If the answer is only an abstention and
-makes no factual claims, return an empty claims array. Evidence must be a short,
-verbatim quote from a supplied chunk, or an empty string when there is no support.
+supported by these chunks is unsupported. Statements saying that the supplied
+documentation does not contain or specify certain information are abstentions, NOT
+factual claims—never include abstention statements in the claims array. If the answer
+is only an abstention and makes no factual claims, return an empty claims array.
+Evidence must be a short, single-line verbatim quote from a supplied chunk (replace
+any line breaks with a single space), or an empty string when there is no support.
 
-Return only a valid JSON object with exactly this shape:
-{"facts":[{"covered":true,"evidence":"quote or empty string"}],
+Return ONLY one valid JSON object matching this exact shape (no markdown fences,
+no extra keys, no raw newlines inside string values, and properly escape any double
+quotes inside string values as \\"):
+{"facts":[{"covered":true,"evidence":"short single-line quote or empty string"}],
  "claims":[{"claim":"atomic factual claim","supported":true,
- "evidence":"quote or empty string"}]}
+ "evidence":"short single-line quote or empty string"}]}
 Include exactly one facts entry per expected key fact, in the same order. Return
 empty arrays when there are no expected facts or factual claims."""
 
 
-class RequestPacer:
-    """Keep at least the configured delay between completed and next API calls."""
+class FactJudgment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    def __init__(self, delay_seconds: float) -> None:
-        self.delay_seconds = delay_seconds
-        self.last_call_finished: float | None = None
+    covered: bool
+    evidence: str
 
-    def wait(self) -> float:
-        if self.last_call_finished is None:
-            return 0.0
 
-        remaining = self.delay_seconds - (time.monotonic() - self.last_call_finished)
-        if remaining <= 0:
-            return 0.0
+class ClaimJudgment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-        time.sleep(remaining)
-        return remaining * 1000
+    claim: str
+    supported: bool
+    evidence: str
 
-    def mark_finished(self) -> None:
-        self.last_call_finished = time.monotonic()
+
+class EvaluationJudgment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    facts: list[FactJudgment]
+    claims: list[ClaimJudgment]
+
+
+def extract_token_usage(response: Any) -> tuple[int, int, int]:
+    """Extract (prompt_tokens, completion_tokens, total_tokens) from an API response."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return 0, 0, 0
+    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+    total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+    return prompt_tokens, completion_tokens, total_tokens
 
 
 def call_chat_completion(
-    client: OpenAI,
+    client: RollingGroqClient,
     model: str,
     messages: list[dict[str, str]],
-    pacer: RequestPacer,
-    json_mode: bool = False,
-) -> tuple[str, float, float]:
-    """Call Groq and return response text, API latency, and pacing wait."""
-    wait_ms = pacer.wait()
-    started = time.perf_counter()
-    try:
-        if json_mode:
-            response = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                response_format={"type": "json_object"},
-            )
-        else:
-            response = client.chat.completions.create(model=model, messages=messages)
-    finally:
-        elapsed_ms = (time.perf_counter() - started) * 1000
-        pacer.mark_finished()
+    response_mode: str | None = None,
+) -> tuple[str, float, float, tuple[int, int, int]]:
+    """Call Groq and return response text, API latency, pacing wait, and token usage."""
+    kwargs: dict[str, Any] = {"model": model, "messages": messages}
+    if response_mode == "json_schema":
+        kwargs["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "evaluation_judgment",
+                "strict": True,
+                "schema": EvaluationJudgment.model_json_schema(),
+            },
+        }
+    elif response_mode == "json_object":
+        kwargs["response_format"] = {"type": "json_object"}
+
+    response, elapsed_ms, wait_ms = client.chat_completion(**kwargs)
 
     if not response.choices or response.choices[0].message.content is None:
         raise RuntimeError(f"The model {model!r} returned no message content.")
 
-    return response.choices[0].message.content, elapsed_ms, wait_ms
+    return (
+        response.choices[0].message.content,
+        elapsed_ms,
+        wait_ms,
+        extract_token_usage(response),
+    )
 
 
-def validate_judgment(
-    content: str, expected_fact_count: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Parse and validate structured evaluator output."""
-    judgment = json.loads(content)
-    if not isinstance(judgment, dict):
-        raise ValueError("The evaluator response must be a JSON object.")
+def is_json_generation_error(exc: BadRequestError) -> bool:
+    """Return True when Groq rejects malformed JSON output with json_validate_failed."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and error.get("code") == "json_validate_failed":
+            return True
+    message = str(exc)
+    return "json_validate_failed" in message or "Failed to generate JSON" in message
 
-    facts = judgment.get("facts")
-    claims = judgment.get("claims")
-    if not isinstance(facts, list) or len(facts) != expected_fact_count:
-        raise ValueError(
-            "The evaluator must return exactly one fact judgment per expected key fact."
-        )
-    if not isinstance(claims, list):
-        raise ValueError("The evaluator response must include a claims array.")
 
-    for fact in facts:
-        if (
-            not isinstance(fact, dict)
-            or type(fact.get("covered")) is not bool
-            or not isinstance(fact.get("evidence"), str)
-        ):
-            raise ValueError("Each fact judgment must contain boolean covered and string evidence.")
+def evaluate_answer_with_retries(
+    client: RollingGroqClient,
+    model: str,
+    judge_payload: dict[str, Any],
+    expected_fact_count: int,
+    query_id: str,
+    max_retries: int = MAX_JUDGE_RETRIES,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], float, float, tuple[int, int, int]]:
+    """Call the judge model and retry on malformed JSON or schema/count validation errors."""
+    base_user_content = json.dumps(judge_payload, ensure_ascii=False)
+    total_latency_ms = 0.0
+    total_wait_ms = 0.0
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    total_tokens = 0
+    last_error: Exception | None = None
 
-    for claim in claims:
-        if (
-            not isinstance(claim, dict)
-            or not isinstance(claim.get("claim"), str)
-            or type(claim.get("supported")) is not bool
-            or not isinstance(claim.get("evidence"), str)
-        ):
-            raise ValueError(
-                "Each claim judgment must contain string claim/evidence and boolean supported."
+    for attempt in range(1, max_retries + 1):
+        messages = [
+            {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": base_user_content},
+        ]
+        if attempt > 1:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous response was not valid JSON or did not match the schema. "
+                        "Return ONLY valid single-line JSON with properly escaped quotes, no raw "
+                        f"newlines inside strings, and exactly {expected_fact_count} item(s) in "
+                        '"facts".'
+                    ),
+                }
             )
 
-    return facts, claims
+        response_mode = "json_schema" if attempt < max_retries else "json_object"
+        try:
+            content, latency_ms, wait_ms, tokens = call_chat_completion(
+                client,
+                model,
+                messages,
+                response_mode=response_mode,
+            )
+            total_latency_ms += latency_ms
+            total_wait_ms += wait_ms
+            total_prompt_tokens += tokens[0]
+            total_completion_tokens += tokens[1]
+            total_tokens += tokens[2]
+
+            fact_judgments, factual_claims = validate_judgment(
+                content, expected_fact_count
+            )
+            return (
+                fact_judgments,
+                factual_claims,
+                total_latency_ms,
+                total_wait_ms,
+                (total_prompt_tokens, total_completion_tokens, total_tokens),
+            )
+        except BadRequestError as exc:
+            if not is_json_generation_error(exc):
+                raise
+            last_error = exc
+            print(
+                f"Judge JSON generation failed for {query_id} "
+                f"(attempt {attempt}/{max_retries}, mode={response_mode}); retrying...",
+                flush=True,
+            )
+        except (ValueError, ValidationError, RuntimeError) as exc:
+            last_error = exc
+            print(
+                f"Judge output validation failed for {query_id} "
+                f"(attempt {attempt}/{max_retries}, mode={response_mode}): {exc}; retrying...",
+                flush=True,
+            )
+
+    assert last_error is not None
+    raise last_error
 
 
 def normalized_abstention(answer: str) -> bool:
     """Match the chatbot's required abstention phrase, ignoring case and final punctuation."""
     normalized = " ".join(answer.split()).strip().strip("\"'").casefold()
     return normalized.rstrip(".") == ABSTENTION_RESPONSE
+
+
+def validate_judgment(
+    content: str, expected_fact_count: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Parse and validate structured evaluator output."""
+    judgment = EvaluationJudgment.model_validate_json(content)
+    if len(judgment.facts) != expected_fact_count:
+        raise ValueError(
+            "The evaluator must return exactly one fact judgment per expected key fact."
+        )
+
+    filtered_claims = [
+        claim.model_dump()
+        for claim in judgment.claims
+        if not normalized_abstention(claim.claim)
+    ]
+    return (
+        [fact.model_dump() for fact in judgment.facts],
+        filtered_claims,
+    )
 
 
 def ranked_doc_ids(
@@ -338,7 +444,24 @@ def build_summary(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, Any
         supported_claim_count / factual_claim_count if factual_claim_count else "",
         supported_claim_count,
         factual_claim_count,
-        notes="Micro-average of factual claims supported by retrieved chunks; blank if no claims.",
+        notes=(
+            "Micro-average of factual claims supported by retrieved chunks; "
+            "pure abstentions make zero factual claims."
+        ),
+    )
+
+    per_query_faithfulness = [
+        float(row["faithfulness"]) for row in rows if row["faithfulness"] != ""
+    ]
+    add(
+        "faithfulness_macro",
+        statistics.mean(per_query_faithfulness) if per_query_faithfulness else "",
+        sum(per_query_faithfulness),
+        len(per_query_faithfulness),
+        notes=(
+            "Macro-average of per-query faithfulness; pure abstentions score 1.0 "
+            "(zero unsupported claims)."
+        ),
     )
 
     unanswerable_rows = [row for row in rows if not row["answerable"]]
@@ -374,36 +497,204 @@ def build_summary(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, Any
                 else "Time deliberately slept to maintain the configured API call interval.",
             )
 
+    for token_field in (
+        "generation_total_tokens",
+        "evaluation_total_tokens",
+        "total_prompt_tokens",
+        "total_completion_tokens",
+        "total_tokens",
+    ):
+        token_values = [int(row[token_field]) for row in rows]
+        add(
+            f"{token_field}_sum",
+            sum(token_values),
+            unit="tokens",
+            notes="Total tokens consumed across all evaluation loops.",
+        )
+
+    per_loop_tokens = [int(row["total_tokens"]) for row in rows]
+    for statistic_name, metric_value in (
+        ("mean", statistics.mean(per_loop_tokens)),
+        ("median", statistics.median(per_loop_tokens)),
+        ("p95", percentile_95([float(value) for value in per_loop_tokens])),
+    ):
+        add(
+            f"total_tokens_{statistic_name}",
+            metric_value,
+            unit="tokens",
+            notes="Per-evaluation-loop total tokens (generation + judge).",
+        )
+
     return summary
 
 
-def run_evaluation() -> tuple[Path, Path]:
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("Set the GROQ_API_KEY environment variable before running evaluation.")
+def parse_csv_bool(value: str) -> bool | str:
+    if value == "":
+        return ""
+    lowered = value.strip().casefold()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise ValueError(f"Unexpected boolean CSV value: {value!r}")
+
+
+def parse_csv_float(value: str) -> float | str:
+    return "" if value == "" else float(value)
+
+
+def parse_csv_int(value: str) -> int:
+    return 0 if value == "" else int(value)
+
+
+def load_existing_rows(csv_path: Path) -> list[dict[str, Any]]:
+    """Load and deserialize previously written evaluation rows for resuming a run."""
+    with csv_path.open("r", newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames != QUERY_RESULT_FIELDS:
+            raise ValueError(
+                f"Cannot resume from {csv_path}: CSV header does not match QUERY_RESULT_FIELDS."
+            )
+        rows: list[dict[str, Any]] = []
+        for raw in reader:
+            row: dict[str, Any] = dict(raw)
+            row["answerable"] = parse_csv_bool(raw["answerable"])
+            row["top_k"] = parse_csv_int(raw["top_k"])
+            row["recall_at_5"] = parse_csv_float(raw["recall_at_5"])
+            row["hit_at_5"] = parse_csv_bool(raw["hit_at_5"])
+            row["mrr_at_5"] = parse_csv_float(raw["mrr_at_5"])
+            row["trap_leak"] = parse_csv_bool(raw["trap_leak"])
+            row["key_fact_recall"] = parse_csv_float(raw["key_fact_recall"])
+            row["supported_claim_count"] = parse_csv_int(raw["supported_claim_count"])
+            row["factual_claim_count"] = parse_csv_int(raw["factual_claim_count"])
+            row["faithfulness"] = parse_csv_float(raw["faithfulness"])
+            row["abstention_correct"] = parse_csv_bool(raw["abstention_correct"])
+            for latency_field in (
+                "retrieval_latency_ms",
+                "generation_latency_ms",
+                "evaluation_latency_ms",
+                "inference_latency_ms",
+                "evaluation_work_latency_ms",
+                "rate_limit_wait_ms",
+            ):
+                row[latency_field] = float(raw[latency_field])
+            for token_field in (
+                "generation_prompt_tokens",
+                "generation_completion_tokens",
+                "generation_total_tokens",
+                "evaluation_prompt_tokens",
+                "evaluation_completion_tokens",
+                "evaluation_total_tokens",
+                "total_prompt_tokens",
+                "total_completion_tokens",
+                "total_tokens",
+            ):
+                row[token_field] = parse_csv_int(raw[token_field])
+            rows.append(row)
+        return rows
+
+
+def extract_run_id_from_csv_path(csv_path: Path) -> str:
+    prefix = "evaluation_queries_"
+    if csv_path.stem.startswith(prefix):
+        return csv_path.stem[len(prefix) :]
+    raise ValueError(f"Expected filename starting with {prefix!r}, got {csv_path.name!r}.")
+
+
+def find_resumable_query_csv(expected_query_count: int) -> Path | None:
+    """Find the most recent incomplete query CSV whose summary has not been generated yet."""
+    if not METRICS_DIR.exists():
+        return None
+
+    candidates = sorted(
+        METRICS_DIR.glob("evaluation_queries_*.csv"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    for candidate in candidates:
+        run_id = extract_run_id_from_csv_path(candidate)
+        summary_path = METRICS_DIR / f"evaluation_summary_{run_id}.csv"
+        if summary_path.exists():
+            continue
+        try:
+            existing_rows = load_existing_rows(candidate)
+        except (ValueError, KeyError):
+            continue
+        if 0 < len(existing_rows) < expected_query_count:
+            return candidate
+    return None
+
+
+def resolve_resume_csv(resume_arg: str) -> Path:
+    """Resolve a --resume argument given as a file path or a run_id."""
+    candidate = Path(resume_arg)
+    if candidate.exists():
+        return candidate
+    by_run_id = METRICS_DIR / f"evaluation_queries_{resume_arg}.csv"
+    if by_run_id.exists():
+        return by_run_id
+    raise FileNotFoundError(f"Could not find query CSV to resume from: {resume_arg!r}")
+
+
+def run_evaluation(
+    resume_csv: Path | None = None,
+    fresh: bool = False,
+) -> tuple[Path, Path]:
+    api_keys = load_groq_api_keys()
     queries = load_queries()
     if not queries:
         raise ValueError("The golden query file contains no queries.")
 
     METRICS_DIR.mkdir(parents=True, exist_ok=True)
-    run_id = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
-    query_csv = METRICS_DIR / f"evaluation_queries_{run_id}.csv"
-    summary_csv = METRICS_DIR / f"evaluation_summary_{run_id}.csv"
+    if resume_csv is None and not fresh:
+        resume_csv = find_resumable_query_csv(len(queries))
+
+    if resume_csv is not None:
+        query_csv = resume_csv
+        result_rows = load_existing_rows(query_csv)
+        run_id = (
+            result_rows[0]["run_id"]
+            if result_rows and result_rows[0].get("run_id")
+            else extract_run_id_from_csv_path(query_csv)
+        )
+        summary_csv = METRICS_DIR / f"evaluation_summary_{run_id}.csv"
+        completed_query_ids = {row["query_id"] for row in result_rows}
+        print(
+            f"Resuming run {run_id} from {query_csv.name} "
+            f"({len(completed_query_ids)}/{len(queries)} queries already completed).",
+            flush=True,
+        )
+        file_mode = "a"
+        file_encoding = "utf-8"
+        write_header = False
+    else:
+        run_id = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
+        query_csv = METRICS_DIR / f"evaluation_queries_{run_id}.csv"
+        summary_csv = METRICS_DIR / f"evaluation_summary_{run_id}.csv"
+        result_rows = []
+        completed_query_ids = set()
+        file_mode = "w"
+        file_encoding = "utf-8-sig"
+        write_header = True
 
     chroma_client = chromadb.PersistentClient(path=str(CHROMA_DIR))
     collection = chroma_client.get_collection(name=COLLECTION_NAME)
-    llm_client = OpenAI(api_key=api_key, base_url=GROQ_BASE_URL)
-    pacer = RequestPacer(LLM_CALL_DELAY_SECONDS)
-    result_rows = []
+    llm_client = RollingGroqClient(
+        api_keys, base_url=GROQ_BASE_URL, delay_seconds=LLM_CALL_DELAY_SECONDS
+    )
+    print(f"Initialized Groq client pool with {llm_client.key_count} API key(s).", flush=True)
     run_started = time.perf_counter()
 
-    with query_csv.open("w", newline="", encoding="utf-8-sig") as file:
+    with query_csv.open(file_mode, newline="", encoding=file_encoding) as file:
         writer = csv.DictWriter(file, fieldnames=QUERY_RESULT_FIELDS)
-        writer.writeheader()
-        file.flush()
+        if write_header:
+            writer.writeheader()
+            file.flush()
 
         for item in queries:
             query_id = item.get("id", "")
+            if query_id in completed_query_ids:
+                continue
             query = item["query"]
             answerable = item.get("answerable")
             expected_doc_ids = item.get("expected_doc_ids", [])
@@ -422,46 +713,60 @@ def run_evaluation() -> tuple[Path, Path]:
             retrieval_latency_ms = (time.perf_counter() - retrieval_started) * 1000
             retrieval_metrics = evaluate_retrieval(chunks, expected_doc_ids, trap_doc_ids)
 
-            answer, generation_latency_ms, generation_wait_ms = call_chat_completion(
+            answer, generation_latency_ms, generation_wait_ms, gen_tokens = call_chat_completion(
                 llm_client,
                 MODEL,
                 [
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": make_user_message(query, chunks)},
                 ],
-                pacer,
             )
 
-            judge_payload = {
-                "query": query,
-                "answerable": answerable,
-                "expected_key_facts": expected_facts,
-                "answer": answer,
-                "retrieved_chunks": [
+            is_pure_abstention = normalized_abstention(answer)
+            if is_pure_abstention:
+                fact_judgments = [
                     {
-                        "source": metadata.get("source", "unknown source"),
-                        "doc_id": metadata.get("doc_id", "unknown document"),
-                        "text": text,
+                        "covered": not answerable,
+                        "evidence": "Abstained as required." if not answerable else "",
                     }
-                    for text, metadata in chunks
-                ],
-            }
-            judgment_content, evaluation_latency_ms, evaluation_wait_ms = call_chat_completion(
-                llm_client,
-                JUDGE_MODEL,
-                [
-                    {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
-                    {
-                        "role": "user",
-                        "content": json.dumps(judge_payload, ensure_ascii=False),
-                    },
-                ],
-                pacer,
-                json_mode=True,
-            )
-            fact_judgments, factual_claims = validate_judgment(
-                judgment_content, len(expected_facts)
-            )
+                    for _ in expected_facts
+                ]
+                factual_claims = []
+                evaluation_latency_ms = 0.0
+                evaluation_wait_ms = 0.0
+                eval_tokens = (0, 0, 0)
+            else:
+                judge_payload = {
+                    "query": query,
+                    "answerable": answerable,
+                    "expected_key_facts": expected_facts,
+                    "answer": answer,
+                    "retrieved_chunks": [
+                        {
+                            "source": metadata.get("source", "unknown source"),
+                            "doc_id": metadata.get("doc_id", "unknown document"),
+                            "text": text,
+                        }
+                        for text, metadata in chunks
+                    ],
+                }
+                (
+                    fact_judgments,
+                    factual_claims,
+                    evaluation_latency_ms,
+                    evaluation_wait_ms,
+                    eval_tokens,
+                ) = evaluate_answer_with_retries(
+                    llm_client,
+                    JUDGE_MODEL,
+                    judge_payload,
+                    len(expected_facts),
+                    query_id,
+                )
+                if not answerable:
+                    fact_judgments = [
+                        {"covered": False, "evidence": ""} for _ in expected_facts
+                    ]
 
             covered_facts = [
                 fact for fact, judgment in zip(expected_facts, fact_judgments)
@@ -473,14 +778,22 @@ def run_evaluation() -> tuple[Path, Path]:
             supported_claim_count = sum(
                 claim["supported"] for claim in factual_claims
             )
-            faithfulness = (
-                supported_claim_count / len(factual_claims) if factual_claims else ""
-            )
+            if is_pure_abstention:
+                faithfulness: float | str = 1.0
+            else:
+                faithfulness = (
+                    supported_claim_count / len(factual_claims) if factual_claims else ""
+                )
             abstention_correct = (
-                normalized_abstention(answer) if not answerable else ""
+                is_pure_abstention if not answerable else ""
             )
             inference_latency_ms = retrieval_latency_ms + generation_latency_ms
             evaluation_work_latency_ms = inference_latency_ms + evaluation_latency_ms
+            gen_prompt_tokens, gen_completion_tokens, gen_total_tokens = gen_tokens
+            eval_prompt_tokens, eval_completion_tokens, eval_total_tokens = eval_tokens
+            total_prompt_tokens = gen_prompt_tokens + eval_prompt_tokens
+            total_completion_tokens = gen_completion_tokens + eval_completion_tokens
+            total_tokens = gen_total_tokens + eval_total_tokens
             row = {
                 "run_id": run_id,
                 "query_id": query_id,
@@ -517,11 +830,24 @@ def run_evaluation() -> tuple[Path, Path]:
                 "inference_latency_ms": inference_latency_ms,
                 "evaluation_work_latency_ms": evaluation_work_latency_ms,
                 "rate_limit_wait_ms": generation_wait_ms + evaluation_wait_ms,
+                "generation_prompt_tokens": gen_prompt_tokens,
+                "generation_completion_tokens": gen_completion_tokens,
+                "generation_total_tokens": gen_total_tokens,
+                "evaluation_prompt_tokens": eval_prompt_tokens,
+                "evaluation_completion_tokens": eval_completion_tokens,
+                "evaluation_total_tokens": eval_total_tokens,
+                "total_prompt_tokens": total_prompt_tokens,
+                "total_completion_tokens": total_completion_tokens,
+                "total_tokens": total_tokens,
             }
             writer.writerow(row)
             file.flush()
             result_rows.append(row)
-            print(f"Evaluated {query_id}: {query}", flush=True)
+            print(
+                f"Evaluated {query_id}: {query} | "
+                f"tokens={total_tokens} (gen={gen_total_tokens}, eval={eval_total_tokens})",
+                flush=True,
+            )
 
     summary_rows = build_summary(result_rows, run_id)
     summary_rows.append(
@@ -543,7 +869,29 @@ def run_evaluation() -> tuple[Path, Path]:
     return query_csv, summary_csv
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run the golden-query RAG benchmark (auto-resumes incomplete runs)."
+    )
+    parser.add_argument(
+        "--resume",
+        type=str,
+        default=None,
+        help="Path to an existing evaluation_queries_*.csv or its run_id to resume.",
+    )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Start a brand-new CSV instead of auto-resuming an incomplete run.",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    query_results_path, summary_path = run_evaluation()
+    args = parse_args()
+    resume_path = resolve_resume_csv(args.resume) if args.resume else None
+    query_results_path, summary_path = run_evaluation(
+        resume_csv=resume_path, fresh=args.fresh
+    )
     print(f"Per-query results: {query_results_path}")
     print(f"Aggregate summary: {summary_path}")

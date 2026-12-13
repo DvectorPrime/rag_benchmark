@@ -2,15 +2,18 @@
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
 
 import chromadb
-from openai import OpenAI
+from dotenv import load_dotenv
+from openai import OpenAI, RateLimitError
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 QUERIES_PATH = (
     PROJECT_ROOT
     / "velostack_rag_benchmark_pack"
@@ -75,21 +78,103 @@ def make_user_message(query: str, chunks: list[tuple[str, dict[str, Any]]]) -> s
     return f"Question:\n{query}\n\nRetrieved documentation chunks:\n\n{context}"
 
 
-def main() -> None:
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("Set the GROQ_API_KEY environment variable before running inference.")
+def load_groq_api_keys() -> list[str]:
+    """Load Groq API keys from GROQ_API_KEYS, GROQ_API_KEY, and GROQ_API_KEY_<n>."""
+    keys: list[str] = []
 
+    multi = os.environ.get("GROQ_API_KEYS", "")
+    if multi:
+        keys.extend(part.strip() for part in multi.split(",") if part.strip())
+
+    primary = os.environ.get("GROQ_API_KEY", "").strip()
+    if primary:
+        keys.append(primary)
+
+    numbered: list[tuple[int, str]] = []
+    for env_name, env_value in os.environ.items():
+        match = re.fullmatch(r"GROQ_API_KEY_(\d+)", env_name)
+        if match and env_value.strip():
+            numbered.append((int(match.group(1)), env_value.strip()))
+    for _, value in sorted(numbered, key=lambda item: item[0]):
+        keys.append(value)
+
+    deduped = list(dict.fromkeys(keys))
+    if not deduped:
+        raise RuntimeError(
+            "Set GROQ_API_KEY, GROQ_API_KEYS, or GROQ_API_KEY_<n> before running."
+        )
+    return deduped
+
+
+class RollingGroqClient:
+    """Round-robin Groq client pool with per-key pacing and 429 failover."""
+
+    def __init__(
+        self,
+        api_keys: list[str],
+        base_url: str = GROQ_BASE_URL,
+        delay_seconds: float = LLM_CALL_DELAY_SECONDS,
+    ) -> None:
+        if not api_keys:
+            raise ValueError("At least one Groq API key is required.")
+        self._clients = [OpenAI(api_key=key, base_url=base_url) for key in api_keys]
+        self._last_finished: list[float | None] = [None] * len(api_keys)
+        self._index = 0
+        self.delay_seconds = delay_seconds
+
+    @property
+    def key_count(self) -> int:
+        return len(self._clients)
+
+    def _wait_for_key(self, key_index: int) -> float:
+        last_finished = self._last_finished[key_index]
+        if last_finished is None:
+            return 0.0
+        remaining = self.delay_seconds - (time.monotonic() - last_finished)
+        if remaining <= 0:
+            return 0.0
+        time.sleep(remaining)
+        return remaining * 1000
+
+    def chat_completion(self, **kwargs: Any) -> tuple[Any, float, float]:
+        """Execute chat.completions.create, rotating keys on each call and on 429s."""
+        total_wait_ms = 0.0
+        last_error: RateLimitError | None = None
+
+        for _ in range(len(self._clients)):
+            key_index = self._index
+            self._index = (self._index + 1) % len(self._clients)
+
+            total_wait_ms += self._wait_for_key(key_index)
+            started = time.perf_counter()
+            try:
+                response = self._clients[key_index].chat.completions.create(**kwargs)
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                return response, elapsed_ms, total_wait_ms
+            except RateLimitError as exc:
+                last_error = exc
+                if len(self._clients) > 1:
+                    print(
+                        f"Rate limit hit on API key #{key_index + 1}; rotating to next key...",
+                        flush=True,
+                    )
+            finally:
+                self._last_finished[key_index] = time.monotonic()
+
+        assert last_error is not None
+        raise last_error
+
+
+def main() -> None:
+    api_keys = load_groq_api_keys()
     chroma_client = chromadb.PersistentClient(path=str(CHROMA_DIR))
     collection = chroma_client.get_collection(name=COLLECTION_NAME)
-    llm_client = OpenAI(api_key=api_key, base_url=GROQ_BASE_URL)
+    llm_client = RollingGroqClient(api_keys)
 
-    for query_index, item in enumerate(load_queries()):
+    for item in load_queries():
         query = item["query"]
         chunks = retrieve_chunks(collection, query)
-        if query_index > 0:
-            time.sleep(LLM_CALL_DELAY_SECONDS)
-        response = llm_client.chat.completions.create(
+        response, _, _ = llm_client.chat_completion(
             model=MODEL,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},

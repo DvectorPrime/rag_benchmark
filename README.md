@@ -55,6 +55,7 @@ Evaluated across 7 query categories (`exact_keyword`, `temporal_metadata`, `vagu
 rag_benchmark/
 ├── chroma_inspector.py                   # Local web UI to browse & search ChromaDB chunks/metadata
 ├── requirements.txt                      # Python dependencies
+├── requirements-dev.txt                  # Python development dependencies
 ├── analysis/
 │   └── rag_benchmark_analysis.ipynb      # Comparative charts (quality, latency, tokens, tradeoffs)
 ├── ragv1/                                # Dense baseline (ChromaDB)

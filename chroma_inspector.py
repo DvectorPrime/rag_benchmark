@@ -11,7 +11,24 @@ from urllib.parse import parse_qs, urlparse
 
 import chromadb
 
-from embeddings import CHROMA_DIR, COLLECTION_NAME
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+COLLECTION_NAME = "velostack_docs"
+
+
+def default_chroma_dir() -> Path:
+    """Return the latest populated ragv*/chroma_db directory, falling back to ragv1/chroma_db."""
+    candidates = sorted(
+        (path for path in PROJECT_ROOT.glob("ragv*/chroma_db") if path.is_dir()),
+        reverse=True,
+    )
+    for candidate in candidates:
+        if any(candidate.iterdir()):
+            return candidate
+    return PROJECT_ROOT / "ragv1" / "chroma_db"
+
+
+CHROMA_DIR = default_chroma_dir()
 
 
 HTML_PAGE = r"""<!DOCTYPE html>

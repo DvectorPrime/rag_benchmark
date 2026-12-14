@@ -1,0 +1,43 @@
+﻿run_id,metric,value,numerator,denominator,unit,notes
+20261214_231606_090695,query_count,50,50,50,queries,
+20261214_231606_090695,answerable_query_count,44,44,50,queries,
+20261214_231606_090695,unanswerable_query_count,6,6,50,queries,
+20261214_231606_090695,recall_at_5,0.9166666666666666,40.333333333333336,44,ratio,Macro-average of expected document recall per answerable query; top five chunks.
+20261214_231606_090695,hit_at_5,0.9772727272727273,43,44,ratio,Share of answerable queries with at least one expected document in top five chunks.
+20261214_231606_090695,mrr_at_5,0.8314393939393939,36.583333333333336,44,ratio,Mean reciprocal rank of the first expected document in top five chunks.
+20261214_231606_090695,trap_leak_rate,0.26,13,50,ratio,Share of queries with any trap document in the top-six context sent to the LLM.
+20261214_231606_090695,key_fact_recall,0.8231292517006803,121,147,ratio,Semantic fact coverage judged against expected_key_facts; paraphrases count.
+20261214_231606_090695,faithfulness,0.9707602339181286,166,171,ratio,Micro-average of factual claims supported by retrieved chunks; pure abstentions make zero factual claims.
+20261214_231606_090695,faithfulness_macro,0.9809027777777778,47.083333333333336,48,ratio,Macro-average of per-query faithfulness; pure abstentions score 1.0 (zero unsupported claims).
+20261214_231606_090695,abstention_accuracy,1.0,6,6,ratio,Exact required abstention phrase on unanswerable queries only.
+20261214_231606_090695,hyde_latency_ms_mean,1301.3653659971897,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,hyde_latency_ms_median,1178.1213999784086,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,hyde_latency_ms_p95,1458.248300012201,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,retrieval_latency_ms_mean,1696.9247899996117,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,retrieval_latency_ms_median,419.39510000520386,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,retrieval_latency_ms_p95,7365.089000028092,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,generation_latency_ms_mean,3274.7399280010723,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,generation_latency_ms_median,1858.0823499942198,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,generation_latency_ms_p95,17140.81690000603,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,inference_latency_ms_mean,6273.030083997874,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,inference_latency_ms_median,3831.980349990772,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,inference_latency_ms_p95,21278.730900026858,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,evaluation_latency_ms_mean,9850.562619999982,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,evaluation_latency_ms_median,5799.219799984712,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,evaluation_latency_ms_p95,29410.204000014346,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,evaluation_work_latency_ms_mean,16123.592703997856,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,evaluation_work_latency_ms_median,13606.675150018418,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,evaluation_work_latency_ms_p95,33020.57669998612,,,milliseconds,API/work latency excludes the deliberate rate-limit wait.
+20261214_231606_090695,rate_limit_wait_ms_mean,0.0,,,milliseconds,Time deliberately slept to maintain the configured API call interval.
+20261214_231606_090695,rate_limit_wait_ms_median,0.0,,,milliseconds,Time deliberately slept to maintain the configured API call interval.
+20261214_231606_090695,rate_limit_wait_ms_p95,0.0,,,milliseconds,Time deliberately slept to maintain the configured API call interval.
+20261214_231606_090695,hyde_total_tokens_sum,21779,,,tokens,Total tokens consumed across all evaluation loops.
+20261214_231606_090695,generation_total_tokens_sum,142176,,,tokens,Total tokens consumed across all evaluation loops.
+20261214_231606_090695,evaluation_total_tokens_sum,225740,,,tokens,Total tokens consumed across all evaluation loops.
+20261214_231606_090695,total_prompt_tokens_sum,272178,,,tokens,Total tokens consumed across all evaluation loops.
+20261214_231606_090695,total_completion_tokens_sum,117517,,,tokens,Total tokens consumed across all evaluation loops.
+20261214_231606_090695,total_tokens_sum,389695,,,tokens,Total tokens consumed across all evaluation loops.
+20261214_231606_090695,total_tokens_mean,7793.9,,,tokens,Per-evaluation-loop total tokens (HyDE + generation + judge).
+20261214_231606_090695,total_tokens_median,8077.5,,,tokens,Per-evaluation-loop total tokens (HyDE + generation + judge).
+20261214_231606_090695,total_tokens_p95,10609.0,,,tokens,Per-evaluation-loop total tokens (HyDE + generation + judge).
+20261214_231606_090695,run_wall_clock_seconds,842.6056241999613,,,seconds,Includes API calls and deliberate rate-limit waits.
